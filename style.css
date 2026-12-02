@@ -210,18 +210,24 @@
         }
 
         .slide-number {
-            position: absolute;
-            top: 5px;
-            left: 5px;
-            background-color: rgba(0,0,0,0.7);
-            color: white;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 0.7rem;
-            z-index: 20;
-            font-family: monospace;
-            pointer-events: none;
-        }
+    position: absolute;
+    left: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #fff;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    z-index: 20;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+    border: 1px solid rgba(255,255,255,0.35);
+    white-space: nowrap;
+}
 
         .overlay-btn.project {
             background-color: #6366f1;
@@ -930,3 +936,84 @@
     border-radius: 8px;
 }
 
+/* ===== P2/P3: índice lateral + resaltado "ir a" ===== */
+.slide-preview {
+    scroll-margin-top: 90px;
+    scroll-margin-bottom: 30px;
+}
+.flash-goto {
+    animation: flashGoto 0.6s ease-in-out 3;
+}
+@keyframes flashGoto {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(59,130,246,0); }
+    50% { box-shadow: 0 0 0 4px rgba(59,130,246,0.9); }
+}
+
+/* ===== P7: árbol madre/hijas estilo ramas de GitHub ===== */
+.song-group {
+    margin-bottom: 0;
+}
+.rep-child {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 4px 8px 30px;
+    padding: 6px 8px;
+    background: rgba(168,85,247,0.06);
+    border: 1px dashed rgba(168,85,247,0.45);
+    border-radius: 10px;
+}
+/* Codo de la rama (├─ / └─) */
+.rep-child::before {
+    content: '';
+    position: absolute;
+    left: -17px;
+    top: -6px;
+    width: 15px;
+    height: calc(50% + 6px);
+    border-left: 2px solid #a855f7;
+    border-bottom: 2px solid #a855f7;
+    border-bottom-left-radius: 8px;
+}
+/* Línea vertical que une hermanas */
+.song-group .rep-child:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    left: -17px;
+    top: 50%;
+    bottom: -10px;
+    border-left: 2px solid rgba(168,85,247,0.4);
+}
+.rep-child-num {
+    flex-shrink: 0;
+    font-weight: 800;
+    font-size: 11px;
+    color: #c084fc;
+    background: rgba(168,85,247,0.12);
+    border: 1px solid rgba(168,85,247,0.4);
+    padding: 1px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+/* ===== P8: entrada del aviso de cambios ===== */
+.banner-in {
+    animation: bannerIn 0.3s ease-out;
+}
+@keyframes bannerIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* ===== Lupa global: resaltado y anclas de scroll ===== */
+section[id] {
+    scroll-margin-top: 76px;
+}
+.search-mark {
+    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    color: #fff;
+    border-radius: 4px;
+    padding: 0 2px;
+}

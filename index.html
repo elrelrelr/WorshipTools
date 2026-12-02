@@ -47,14 +47,19 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex items-center justify-between h-16">
                 <div class="flex items-center gap-3">
-                    <i class="fa-solid fa-music text-blue-500 text-2xl"></i>
-                    <span class="font-bold text-xl tracking-tight">Worship<span class="text-blue-500">Tools</span></span>
+                    <i class="fa-solid fa-music text-blue-500 text-xl sm:text-2xl"></i>
+                    <span class="font-bold text-lg sm:text-xl tracking-tight">Worship<span class="text-blue-500">Tools</span></span>
                 </div>
 
                 <!-- Right Side Actions -->
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1.5 sm:gap-2">
+                    <!-- Global Search -->
+                    <button id="btnGlobalSearch" onclick="openGlobalSearch()" class="shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white transition-all shadow-md flex items-center justify-center" title="Buscar en diapositivas y ajustes (Ctrl+K)">
+                        <i class="fa-solid fa-magnifying-glass text-sm"></i>
+                    </button>
+
                     <!-- Theme Button -->
-                    <button onclick="toggleTheme()" class="shrink-0 bg-gradient-to-r from-yellow-400 to-orange-500 hover:from-yellow-500 hover:to-orange-600 dark:from-slate-700 dark:to-slate-800 dark:hover:from-slate-600 dark:hover:to-slate-700 text-white px-3 lg:px-4 py-2 rounded-full transition-all shadow-md flex items-center gap-2 whitespace-nowrap font-bold ring-2 ring-transparent hover:ring-yellow-300 dark:hover:ring-slate-500" title="Activar Modo Claro/Oscuro">
+                    <button id="btnTheme" onclick="toggleTheme()" class="shrink-0 bg-gradient-to-r from-yellow-400 to-orange-500 hover:from-yellow-500 hover:to-orange-600 dark:from-slate-700 dark:to-slate-800 dark:hover:from-slate-600 dark:hover:to-slate-700 text-white px-2 sm:px-3 lg:px-4 py-2 rounded-full transition-all shadow-md flex items-center gap-2 whitespace-nowrap font-bold ring-2 ring-transparent hover:ring-yellow-300 dark:hover:ring-slate-500" title="Activar Modo Claro/Oscuro">
                         <i id="themeIcon" class="fa-solid fa-sun text-yellow-100"></i> <span id="themeText" class="hidden xl:inline">Modo Claro</span>
                     </button>
 
@@ -163,12 +168,20 @@
                     </span>
                 </div>
                 <div class="flex items-center gap-2">
-                    <button onclick="saveSessionToLocalStorage(true)" class="w-8 h-8 flex items-center justify-center rounded-full bg-slate-700 hover:bg-slate-600 text-white text-xs border border-slate-600 transition" title="Guardar ahora (auto cada 5m)"><i class="fa-solid fa-floppy-disk text-[12px]"></i></button>
+                    <button id="btnSaveNow" onclick="saveSessionToLocalStorage(true)" class="w-8 h-8 flex items-center justify-center rounded-full bg-slate-700 hover:bg-slate-600 text-white text-xs border border-slate-600 transition" title="Guardar ahora (auto cada 5m)"><i class="fa-solid fa-floppy-disk text-[12px]"></i></button>
                     <button onclick="toggleEditor()" class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-white text-xs sm:text-sm px-3 py-2 rounded flex items-center gap-2 transition min-h-[40px]">
                         <i id="editorIcon" class="fa-solid fa-chevron-up"></i>
                         <span id="editorText">Ocultar</span>
                     </button>
                 </div>
+            </div>
+
+            <!-- P8: Aviso de cambios sin guardar en repertorio -->
+            <div id="repertoireDirtyBanner" class="hidden items-center gap-2 sm:gap-3 mb-4 px-3 sm:px-4 py-2.5 rounded-xl border border-amber-500/40 bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 shadow-lg shadow-amber-900/20 banner-in">
+                <span class="shrink-0 w-7 h-7 rounded-full bg-amber-500 text-white flex items-center justify-center shadow"><i class="fa-solid fa-triangle-exclamation text-xs"></i></span>
+                <p id="repertoireDirtyText" class="flex-1 min-w-0 text-[11px] sm:text-xs leading-snug text-amber-200"></p>
+                <button onclick="saveSessionToLocalStorage(true)" class="shrink-0 bg-amber-500 hover:bg-amber-400 text-white text-[11px] sm:text-xs font-bold px-3 py-1.5 rounded-full transition flex items-center gap-1.5 shadow"><i class="fa-solid fa-floppy-disk"></i> Guardar ahora</button>
+                <button onclick="dismissRepertoireDirtyBanner()" class="shrink-0 w-6 h-6 rounded-full hover:bg-white/10 text-amber-200/70 hover:text-white transition flex items-center justify-center" title="Ocultar aviso"><i class="fa-solid fa-xmark text-xs"></i></button>
             </div>
 
             <div id="editorContainer" class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
@@ -295,7 +308,7 @@
                             <div class="flex gap-2">
                                 <input type="file" id="bgImageInput" accept="image/*" class="hidden" onchange="handleImageUpload(this)">
                                 <input type="file" id="individualBgImageInput" accept="image/*" class="hidden" onchange="handleIndividualBgUpload(this)">
-                                <button onclick="openGallery()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 py-2.5 rounded text-xs sm:text-sm flex items-center justify-center gap-1 transition text-white font-semibold min-h-[44px]">
+                                <button id="btnGallery" onclick="openGallery()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 py-2.5 rounded text-xs sm:text-sm flex items-center justify-center gap-1 transition text-white font-semibold min-h-[44px]">
                                     <i class="fa-solid fa-images"></i> Galería
                                 </button>
                                 <button onclick="document.getElementById('bgImageInput').click()" class="bg-slate-700 hover:bg-slate-600 px-3 py-2.5 rounded text-xs sm:text-sm transition text-white border border-slate-600 min-h-[44px] min-w-[44px] flex items-center justify-center" title="Subir desde PC">
@@ -329,11 +342,11 @@
 
                         <!-- Botones -->
                         <div class="grid grid-cols-2 gap-2 mt-4 botones">
-                            <button onclick="addToRepertoire()" class="col-span-2 bg-amber-600 hover:bg-amber-700 text-white py-3 rounded font-bold transition flex items-center justify-center gap-2 border border-amber-500 text-base min-h-[44px] w-full">
+                            <button id="btnAddToRepertoire" onclick="addToRepertoire()" class="col-span-2 bg-amber-600 hover:bg-amber-700 text-white py-3 rounded font-bold transition flex items-center justify-center gap-2 border border-amber-500 text-base min-h-[44px] w-full">
                                 <i class="fa-solid fa-plus-circle"></i> Agregar al Repertorio
                             </button>
 
-                            <button onclick="downloadPPTX()" class="bg-blue-600 hover:bg-blue-700 text-white py-3 rounded font-bold shadow-lg transition flex items-center justify-center gap-2 text-sm min-h-[44px] w-full custom-tooltip-container">
+                            <button id="btnDownloadPPTX" onclick="downloadPPTX()" class="bg-blue-600 hover:bg-blue-700 text-white py-3 rounded font-bold shadow-lg transition flex items-center justify-center gap-2 text-sm min-h-[44px] w-full custom-tooltip-container">
                                 <i class="fa-solid fa-file-powerpoint"></i> <span class="hidden sm:inline">Descargar PPTX</span>
                                 <span class="custom-tooltip">Descargar PowerPoint</span>
                             </button>
@@ -343,17 +356,17 @@
                                 <span class="custom-tooltip">Descargar PDF</span>
                             </button>
 
-                            <button onclick="importSongFromFile()" class="bg-purple-600 hover:bg-purple-700 text-white py-3 rounded font-bold transition flex items-center justify-center gap-2 text-sm min-h-[44px] w-full custom-tooltip-container">
+                            <button id="btnImportMd" onclick="importSongFromFile()" class="bg-purple-600 hover:bg-purple-700 text-white py-3 rounded font-bold transition flex items-center justify-center gap-2 text-sm min-h-[44px] w-full custom-tooltip-container">
                                 <i class="fa-solid fa-file-import"></i> <span class="hidden sm:inline">Importar .md</span>
                                 <span class="custom-tooltip">Importar Markdown</span>
                             </button>
 
-                            <button onclick="exportSongAsMarkdown()" class="bg-purple-800 hover:bg-purple-900 text-white py-3 rounded font-bold transition flex items-center justify-center gap-2 text-sm min-h-[44px] w-full custom-tooltip-container">
+                            <button id="btnExportMd" onclick="exportSongAsMarkdown()" class="bg-purple-800 hover:bg-purple-900 text-white py-3 rounded font-bold transition flex items-center justify-center gap-2 text-sm min-h-[44px] w-full custom-tooltip-container">
                                 <i class="fa-solid fa-file-export"></i> <span class="hidden sm:inline">Exportar .md</span>
                                 <span class="custom-tooltip">Exportar Markdown</span>
                             </button>
 
-                            <button onclick="document.getElementById('pptxToEditorInput').click()" class="col-span-2 bg-orange-600 hover:bg-orange-700 text-white py-3 rounded font-bold shadow-lg transition flex items-center justify-center gap-2 text-sm min-h-[44px] w-full custom-tooltip-container">
+                            <button id="btnImportPptx" onclick="document.getElementById('pptxToEditorInput').click()" class="col-span-2 bg-orange-600 hover:bg-orange-700 text-white py-3 rounded font-bold shadow-lg transition flex items-center justify-center gap-2 text-sm min-h-[44px] w-full custom-tooltip-container">
                                 <i class="fa-solid fa-file-powerpoint"></i> <span>Importar PPTX al Editor</span>
                                 <span class="custom-tooltip">Abre un .pptx: extrae el texto directo a "Letra Completa"</span>
                             </button>
@@ -369,11 +382,24 @@
                     <!-- Recientes (8) compact -->
                     <div class="space-y-1.5">
                         <div class="flex justify-between items-center">
-                            <span class="text-[11px] text-slate-500 uppercase font-bold flex items-center gap-1.5"><i class="fa-solid fa-clock-rotate-left text-amber-500 text-[11px]"></i> <span class="hidden sm:inline">Recientes</span><span class="sm:hidden"><i class="fa-solid fa-clock"></i></span> <span class="bg-slate-200 dark:bg-slate-700 text-[9px] px-1 rounded-full">10</span></span>
+                            <span class="text-xs text-slate-500 uppercase font-bold flex items-center gap-1.5"><i class="fa-solid fa-clock-rotate-left text-amber-500 text-[11px]"></i> <span class="hidden sm:inline">Recientes</span><span class="sm:hidden"><i class="fa-solid fa-clock"></i></span> <span class="bg-slate-200 dark:bg-slate-700 text-[9px] px-1 rounded-full">10</span></span>
                             <button onclick="clearRecentSongs()" class="w-5 h-5 flex items-center justify-center rounded-full hover:bg-red-500/20 text-slate-400 hover:text-red-400 transition" title="Limpiar"><i class="fa-solid fa-trash text-[9px]"></i></button>
                         </div>
-                        <div id="recentSongsList" class="space-y-1 max-h-32 overflow-y-auto custom-scroll bg-slate-50 dark:bg-slate-800/50 rounded-lg p-1.5 border border-slate-200 dark:border-slate-700">
-                            <p class="text-[11px] text-slate-500 italic">Sin recientes</p>
+                        <div id="recentSongsList" class="space-y-1 max-h-40 overflow-y-auto custom-scroll bg-slate-50 dark:bg-slate-800/50 rounded-lg p-1.5 border border-slate-200 dark:border-slate-700">
+                            <p class="text-xs text-slate-500 italic">Sin recientes</p>
+                        </div>
+                    </div>
+                    <!-- P3: Navegador rápido de títulos -->
+                    <div class="space-y-1.5">
+                        <div class="flex justify-between items-center">
+                            <span class="text-xs text-slate-500 uppercase font-bold flex items-center gap-1.5"><i class="fa-solid fa-bookmark text-purple-500 text-[11px]"></i> Títulos <span id="titleNavCount" class="bg-slate-200 dark:bg-slate-700 text-[9px] px-1 rounded-full">0</span></span>
+                        </div>
+                        <div class="relative">
+                            <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]"></i>
+                            <input type="text" id="titleNavSearch" placeholder="Buscar título o #..." oninput="renderTitleNavigator()" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full pl-7 pr-3 py-2 text-sm focus:border-purple-500 focus:ring-1 focus:ring-purple-500/30 outline-none transition">
+                        </div>
+                        <div id="titleNavList" class="space-y-1 max-h-40 overflow-y-auto custom-scroll bg-slate-50 dark:bg-slate-800/50 rounded-lg p-1.5 border border-slate-200 dark:border-slate-700">
+                            <p class="text-xs text-slate-500 italic text-center py-1">Sin títulos</p>
                         </div>
                     </div>
                 </div>
@@ -468,7 +494,7 @@
 
                         <!-- Drop Zone para PPTX (Convertir a MD) -->
                         <div class="bg-white dark:bg-slate-800 p-4 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-600 text-center hover:border-green-500 transition cursor-pointer mb-4"
-                             onclick="document.getElementById('pptxToMdInput').click()">
+                             id="pptxToMdZone" onclick="document.getElementById('pptxToMdInput').click()">
                             <i class="fa-solid fa-file-powerpoint text-3xl text-green-500 mb-2"></i>
                             <p class="text-xs font-bold text-slate-700 dark:text-slate-300">📄 Convierte PPTX a MD (Importable)</p>
                             <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Sube un PowerPoint y obtén un archivo .md</p>
@@ -490,13 +516,13 @@
                                 <input type="text" id="repertoireFileName" placeholder="Ej: Servicio_Domingo"
                                     class="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded p-2.5 text-slate-900 dark:text-white focus:border-amber-500 outline-none mt-1 transition-colors text-base">
                             </div>
-                            <button onclick="downloadSetlist()" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 rounded-lg shadow-lg transition flex justify-center items-center gap-2 text-base min-h-[44px]">
+                            <button id="btnDownloadSetlist" onclick="downloadSetlist()" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 rounded-lg shadow-lg transition flex justify-center items-center gap-2 text-base min-h-[44px]">
                                 <i class="fa-solid fa-file-powerpoint"></i> Descargar Repertorio Completo
                             </button>
-                            <button onclick="sendAllRepertoireToEditor()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg shadow-lg transition flex justify-center items-center gap-2 text-base min-h-[44px]">
+                            <button id="btnSendAll" onclick="sendAllRepertoireToEditor()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-lg shadow-lg transition flex justify-center items-center gap-2 text-base min-h-[44px]">
                                 <i class="fa-solid fa-arrow-up-from-bracket"></i> Mandar Todo al Editor
                             </button>
-                            <button onclick="clearRepertoire()" class="w-full bg-slate-200 hover:bg-red-200 dark:bg-slate-700 dark:hover:bg-red-900/50 text-slate-700 dark:text-white hover:text-red-700 dark:hover:text-red-200 py-2.5 rounded transition text-xs sm:text-sm font-bold border border-transparent hover:border-red-300 dark:hover:border-red-800 min-h-[44px]">
+                            <button id="btnClearRepertoire" onclick="clearRepertoire()" class="w-full bg-slate-200 hover:bg-red-200 dark:bg-slate-700 dark:hover:bg-red-900/50 text-slate-700 dark:text-white hover:text-red-700 dark:hover:text-red-200 py-2.5 rounded transition text-xs sm:text-sm font-bold border border-transparent hover:border-red-300 dark:hover:border-red-800 min-h-[44px]">
                                 <i class="fa-solid fa-trash"></i> Limpiar Lista
                             </button>
                         </div>
@@ -603,6 +629,11 @@
     <!-- Botón de scroll -->
     <button id="scrollBtn" onclick="toggleScroll()" class="fixed bottom-4 right-4 z-50 bg-blue-600 text-white rounded-full h-12 w-12 flex items-center justify-center shadow-lg hover:bg-blue-700 transition" style="display: none;" data-direction="down">
         <i class="fa-solid fa-arrow-down"></i>
+    </button>
+
+    <!-- Botón espejo: subir al Editor de Diapositivas -->
+    <button id="scrollEditorBtn" onclick="scrollToSection('diapositivas')" title="Ir al Editor de Diapositivas" class="fixed bottom-4 left-4 z-50 bg-blue-600 text-white rounded-full h-12 w-12 flex items-center justify-center shadow-lg hover:bg-blue-700 transition">
+        <i class="fa-solid fa-arrow-up"></i>
     </button>
 
     <!-- Modal de Inserción de Canción en Repertorio -->
@@ -740,13 +771,37 @@
 
 <div id="dropOverlay" class="fixed inset-0 bg-blue-600/85 backdrop-blur-md hidden items-center justify-center z-[200] pointer-events-none p-4">
         <div class="bg-white dark:bg-slate-800 rounded-2xl p-8 shadow-2xl border-2 border-dashed border-blue-400 text-center">
-            <i class="fa-solid fa-images text-5xl text-blue-500 mb-4"></i>
-            <p class="text-lg font-bold text-slate-800 dark:text-white">Suelta la imagen aquí</p>
-            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Se usará como fondo de diapositivas</p>
+            <div class="flex justify-center gap-4 text-4xl mb-4">
+                <i class="fa-solid fa-images text-blue-500"></i>
+                <i class="fa-solid fa-file-powerpoint text-orange-500"></i>
+                <i class="fa-solid fa-file-lines text-green-500"></i>
+            </div>
+            <p class="text-lg font-bold text-slate-800 dark:text-white">Suelta tu archivo aquí</p>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">🖼️ Imagen → fondo &nbsp;•&nbsp; 📊 PPTX → importar al editor &nbsp;•&nbsp; 📄 MD/TXT → importar</p>
         </div>
     </div>
 
 
 
-    </body>
+    <!-- Búsqueda global (diapositivas + ajustes) -->
+    <div id="globalSearchModal" class="fixed inset-0 z-[120] hidden items-start justify-center p-4 pt-[10vh]" role="dialog" aria-label="Búsqueda global">
+        <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" onclick="closeGlobalSearch()"></div>
+        <div class="relative w-full max-w-xl bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden banner-in">
+            <div class="flex items-center gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-700">
+                <i class="fa-solid fa-magnifying-glass text-indigo-500"></i>
+                <input id="globalSearchInput" type="text" placeholder="Buscar en diapositivas y ajustes... (Ctrl+K)" autocomplete="off"
+                    oninput="renderGlobalSearch()"
+                    class="flex-1 min-w-0 bg-transparent outline-none text-sm text-slate-900 dark:text-white placeholder:text-slate-400">
+                <button onclick="closeGlobalSearch()" class="w-7 h-7 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 flex items-center justify-center" title="Cerrar (ESC)"><i class="fa-solid fa-xmark text-xs"></i></button>
+            </div>
+            <div id="globalSearchResults" class="max-h-[60vh] overflow-y-auto custom-scroll p-2"></div>
+            <div class="px-4 py-2 border-t border-slate-200 dark:border-slate-700 text-[11px] text-slate-400 flex justify-between">
+                <span><i class="fa-solid fa-bolt text-amber-500"></i> Ignora mayúsculas y acentos</span>
+                <span><span class="bg-slate-200 dark:bg-slate-700 rounded px-1 font-mono">Ctrl+K</span> abrir &nbsp; <span class="bg-slate-200 dark:bg-slate-700 rounded px-1 font-mono">ESC</span> cerrar</span>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6371928dbf6651b',t:'MTc5NjE4MDYwNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6371928dbf6651b',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>

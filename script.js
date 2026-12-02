@@ -38,6 +38,12 @@ let currentAlignment = 'center';
 let currentVerticalAlignment = 'center';
 let generatedTagString = "";
 
+// P8: vínculo editor<->repertorio y aviso de cambios sin guardar
+let editorSource = null; // {type:'single', songId} | {type:'all', parts:[{songId,count}]}
+let editorDirtyFromSource = false;
+let suppressDirtyMark = false;
+let repertoireDirtyDismissed = false;
+
 // Estado Tema
 let isDarkMode = true;
 
@@ -283,6 +289,7 @@ function insertTitleSlide() {
 // Función que refresca las diapositivas manteniendo la letra actual
 // --- ACTUALIZACIÓN EN TIEMPO REAL PARA CHECKBOXES ---
 function refreshSlidesFromCurrentState() {
+    markEditorDirty(); // P8: reprocesar (slider, procesar, pegar...) cuenta como edición
     const rawText = document.getElementById('lyricsInput').value;
     const text = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
@@ -386,22 +393,28 @@ function refreshSlidesFromCurrentState() {
             chunk.push(line);
 
             let flush = chunk.length >= maxLines;
-            if (isTitleChunk && chunk.length === 1) {
-                let hasAuthorNext = false;
+            // P4: un título conserva EXACTAMENTE sus líneas (el slider no le agrega nada).
+            // Con texto estructurado (blancos/etiquetas), el título = su bloque contiguo.
+            // Con letra pegada sin separadores: 1 línea (2 si la 2ª es autor "(...)").
+            if (isTitleChunk) {
+                let sepFound = false, remaining = 0;
                 for (let k = idx + 1; k < lines.length; k++) {
-                    if (lines[k].startsWith('[')) break;
-                    if (lines[k].trim() !== "") {
-                        if (lines[k].trim().startsWith('(') && lines[k].trim().endsWith(')')) {
-                            hasAuthorNext = true;
-                        }
-                        break;
+                    const nl = lines[k];
+                    if (nl === "" || nl.startsWith('[')) { sepFound = true; break; }
+                    if (nl.trim() !== "") remaining++;
+                }
+                if (sepFound || remaining === 0) {
+                    flush = (remaining === 0) || (chunk.length >= 12);
+                } else if (chunk.length === 1) {
+                    let t2 = "";
+                    for (let k = idx + 1; k < lines.length; k++) {
+                        if (lines[k].startsWith('[')) break;
+                        if (lines[k].trim() !== "") { t2 = lines[k].trim(); break; }
                     }
+                    flush = !(t2.startsWith('(') && t2.endsWith(')'));
+                } else {
+                    flush = true;
                 }
-                if (hasAuthorNext) {
-                    flush = false;
-                }
-            } else if (isTitleChunk && chunk.length >= 2) {
-                flush = true;
             }
 
             if (flush) {
@@ -869,6 +882,7 @@ function clearSlides() {
     // NO resetear bgImageData, currentAlignment, etc. para mantener consistencia
     // bgImageData = null;  // <-- COMENTADO para no perder fondo accidentalmente
 
+    clearEditorSource(); // P8: contenido nuevo, sin vínculo a repertorio
     renderSlides();
     renderQuickCopyList();
 }
@@ -879,12 +893,14 @@ function renderSlides() {
     document.getElementById('slideCount').innerText = slidesData.length;
     if (slidesData.length === 0) {
         container.innerHTML = `<div class="text-slate-500 text-center col-span-full py-12 border-2 border-dashed border-slate-700 rounded-lg bg-slate-800/50"><i class="fa-solid fa-music text-4xl mb-3 opacity-50"></i><br>Vacío</div>`;
+        renderTitleNavigator(); // P3
         return;
     }
     slidesData.forEach((slideObj, i) => {
         const slide = document.createElement('div');
         slide.className = 'slide-preview rounded-lg cursor-grab active:cursor-grabbing';
         slide.dataset.index = i;
+        slide.id = 'slidePrev' + i; // P3: ancla para "ir a la diapositiva"
 
         const num = document.createElement('div');
         num.className = 'slide-number';
@@ -996,6 +1012,7 @@ function renderSlides() {
         slide.appendChild(dragHandle);
         slide.appendChild(content);
         slide.appendChild(overlay);
+        slide.appendChild(num); // P2: mostrar el índice (antes se creaba pero nunca se agregaba)
         // Apply per-slide background if this slide has its own bgImageId
         if (slideObj.bgImageId && bgRegistry[slideObj.bgImageId]) {
             const bgData = bgRegistry[slideObj.bgImageId];
@@ -1013,6 +1030,7 @@ function renderSlides() {
         container.appendChild(slide);
     });
     updateStyles();
+    renderTitleNavigator(); // P3: actualizar navegador de títulos
 
     // Destruir instancia anterior de Sortable si existe
     if (slidesSortable) {
@@ -1309,7 +1327,9 @@ function deleteSlide(index) {
 }
 
 function addBlankSlideBefore(index) {
-    slidesData.splice(index, 0, { text: " ", isTitle: false, bgEffect: false });
+    // P5: la vacía hereda el fondo de la diapositiva donde se pulsó "+"
+    const srcSlideP5 = slidesData[index] || {};
+    slidesData.splice(index, 0, { text: " ", isTitle: false, bgEffect: srcSlideP5.bgEffect || false, bgImageId: srcSlideP5.bgImageId || null });
     historyStack.push({
         type: 'addBlank',
         data: { index: index },
@@ -1325,6 +1345,7 @@ function addBlankSlideBefore(index) {
 
 // Sincroniza los cambios manuales de la vista previa de vuelta al área de texto
 function syncSlidesToLyrics() {
+    markEditorDirty(); // P8: todo cambio de la vista previa cuenta como edición
     let lyricsToSync = [...slidesData];
 
     const textArray = lyricsToSync.map(s => {
@@ -1554,8 +1575,8 @@ function updateStyles() {
     });
 }
 
-function setAlignment(a) { currentAlignment = a; updateStyles(); }
-function setVerticalAlignment(a) { currentVerticalAlignment = a; updateStyles(); }
+function setAlignment(a) { currentAlignment = a; updateStyles(); markEditorDirty(); }
+function setVerticalAlignment(a) { currentVerticalAlignment = a; updateStyles(); markEditorDirty(); }
 
 function handleImageUpload(input) {
     if (input.files && input.files[0]) {
@@ -1563,6 +1584,7 @@ function handleImageUpload(input) {
         r.onload = (e) => {
             bgImageData = e.target.result;
             updateStyles();
+            markEditorDirty(); // P8
         }
         r.readAsDataURL(input.files[0]);
     }
@@ -1572,6 +1594,7 @@ function removeBackground() {
     bgImageData = null;
     document.getElementById('bgImageInput').value = "";
     updateStyles();
+    markEditorDirty(); // P8
 }
 
 // --- GALERÍA & MODALES ---
@@ -1805,6 +1828,395 @@ function renderQuickCopyList() {
     });
 }
 
+// ================= P3/P7/P8: AYUDANTES (títulos, árbol, vínculo repertorio) =================
+let repertoireSortable = null; // P7: instancia Sortable de la lista (se destruye al re-render)
+
+// P8: marca el editor como "modificado respecto al repertorio" y muestra el aviso
+function markEditorDirty() {
+    if (suppressDirtyMark || !editorSource) return;
+    if (!editorDirtyFromSource) {
+        editorDirtyFromSource = true;
+        showRepertoireDirtyBanner();
+    } else if (repertoireDirtyDismissed) {
+        showRepertoireDirtyBanner();
+    }
+}
+
+function showRepertoireDirtyBanner() {
+    const banner = document.getElementById('repertoireDirtyBanner');
+    const txt = document.getElementById('repertoireDirtyText');
+    if (!banner || !txt || !editorSource) return;
+    if (editorSource.type === 'single') {
+        const song = repertoireList.find(s => s.id === editorSource.songId);
+        const name = song ? escapeHtml(song.name) : 'la canción del repertorio';
+        txt.innerHTML = `✏️ Editaste <b>&ldquo;${name}&rdquo;</b>. Pulsa <b>Guardar ahora</b> para actualizarla, o <b>Agregar al Repertorio</b> y elimina la versión vieja.`;
+    } else {
+        const n = (editorSource.parts || []).length;
+        txt.innerHTML = `✏️ Editaste el <b>repertorio combinado</b> (${n} cancion${n === 1 ? '' : 'es'}). <b>Guardar ahora</b> lo actualiza todo; si agregaste o quitaste diapositivas, usa <b>Agregar al Repertorio</b> y limpia la lista.`;
+    }
+    banner.classList.remove('hidden');
+    banner.classList.add('flex');
+    repertoireDirtyDismissed = false;
+}
+
+function hideRepertoireDirtyBanner() {
+    const banner = document.getElementById('repertoireDirtyBanner');
+    if (!banner) return;
+    banner.classList.add('hidden');
+    banner.classList.remove('flex');
+}
+
+function dismissRepertoireDirtyBanner() {
+    repertoireDirtyDismissed = true;
+    hideRepertoireDirtyBanner();
+}
+
+function clearEditorSource() {
+    editorSource = null;
+    editorDirtyFromSource = false;
+    repertoireDirtyDismissed = false;
+    hideRepertoireDirtyBanner();
+}
+
+// P6/P8: foto de los estilos actuales (misma forma que usa addToRepertoire)
+function captureCurrentStyles() {
+    return {
+        font: document.getElementById('fontFamily').value,
+        size: parseInt(document.getElementById('fontSize').value),
+        color: document.getElementById('textColor').value.replace('#', ''),
+        bold: document.getElementById('textBold').checked,
+        align: currentAlignment,
+        valign: currentVerticalAlignment,
+        shadow: document.getElementById('textShadow').checked,
+        bgImage: bgImageData,
+        bgTransparency: document.getElementById('bgTransparency').checked
+    };
+}
+
+// P6/P8: foto de los fondos usados por las diapositivas actuales
+function snapshotCurrentBgRegistry() {
+    let snap = {};
+    for (let s of slidesData) {
+        if (s.bgImageId && bgRegistry[s.bgImageId]) {
+            snap[s.bgImageId] = bgRegistry[s.bgImageId];
+        }
+    }
+    for (let bgId in bgRegistry) {
+        if (bgId.startsWith('insertion_') && bgRegistry[bgId]) {
+            snap[bgId] = bgRegistry[bgId];
+        }
+    }
+    return snap;
+}
+
+// P8: "Guardar ahora" actualiza en el repertorio la(s) canción(es) vinculada(s)
+function syncEditorToRepertoireSource() {
+    if (!editorSource || !editorDirtyFromSource) return;
+    if (slidesData.length === 0) {
+        alert("No hay diapositivas en el editor para guardar en el repertorio.");
+        return;
+    }
+    if (editorSource.type === 'single') {
+        const song = repertoireList.find(s => s.id === editorSource.songId);
+        if (!song) { clearEditorSource(); renderRepertoireList(); return; }
+        song.slides = JSON.parse(JSON.stringify(slidesData));
+        song.styles = captureCurrentStyles();
+        song.bgRegistrySnapshot = snapshotCurrentBgRegistry();
+        editorDirtyFromSource = false;
+        renderRepertoireList();
+        hideRepertoireDirtyBanner();
+        try { saveSessionToLocalStorage(false); } catch(e) {}
+        alert(`✅ Repertorio actualizado\n\n"${song.name}" ahora tiene tus cambios (${slidesData.length} diapositivas).`);
+    } else if (editorSource.type === 'all') {
+        const parts = editorSource.parts || [];
+        const total = parts.reduce((a, p) => a + p.count, 0);
+        if (total !== slidesData.length) {
+            alert("⚠️ Agregaste o eliminaste diapositivas desde que mandaste todo al editor.\n\nNo puedo repartirlas entre las canciones automáticamente.\n\nUsa “Agregar al Repertorio” para guardar como canción nueva y luego elimina las viejas.");
+            return;
+        }
+        let offset = 0, updated = 0;
+        parts.forEach(p => {
+            const song = repertoireList.find(s => s.id === p.songId);
+            if (song) {
+                const slice = slidesData.slice(offset, offset + p.count);
+                song.slides = JSON.parse(JSON.stringify(slice));
+                // Reconstruir snapshot con los fondos que usan sus diapositivas
+                let snap = {};
+                slice.forEach(s => {
+                    if (s.bgImageId && bgRegistry[s.bgImageId]) snap[s.bgImageId] = bgRegistry[s.bgImageId];
+                });
+                if (song.insertions) {
+                    song.insertions.forEach(ins => Object.assign(snap, ins.bgRegistry || {}));
+                }
+                song.bgRegistrySnapshot = snap;
+                updated++;
+            }
+            offset += p.count;
+        });
+        editorDirtyFromSource = false;
+        renderRepertoireList();
+        hideRepertoireDirtyBanner();
+        try { saveSessionToLocalStorage(false); } catch(e) {}
+        alert(`✅ Repertorio actualizado\n\n${updated} cancion${updated === 1 ? '' : 'es'} actualizada${updated === 1 ? '' : 's'} con los cambios del editor.\n\n(Se conservaron los estilos individuales de cada canción.)`);
+    }
+}
+
+// P3: lista de diapositivas marcadas como título + búsqueda rápida
+function renderTitleNavigator() {
+    const list = document.getElementById('titleNavList');
+    const countEl = document.getElementById('titleNavCount');
+    if (!list) return;
+    const searchEl = document.getElementById('titleNavSearch');
+    const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+    const titles = [];
+    slidesData.forEach((s, i) => {
+        if (s.isTitle) titles.push({ i: i, text: (s.text || '').trim() || '(vacío)' });
+    });
+    if (countEl) countEl.innerText = titles.length;
+    const filtered = titles.filter(t => !q || t.text.toLowerCase().includes(q) || String(t.i + 1) === q.replace('#', ''));
+    list.innerHTML = '';
+    if (titles.length === 0) {
+        list.innerHTML = '<p class="text-xs text-slate-500 italic text-center py-1">Sin títulos — marca alguno con <i class="fa-solid fa-heading"></i></p>';
+        return;
+    }
+    if (filtered.length === 0) {
+        list.innerHTML = '<p class="text-xs text-slate-500 italic text-center py-1">Sin resultados</p>';
+        return;
+    }
+    filtered.forEach(t => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-1.5 bg-white dark:bg-slate-700/50 border border-slate-200/50 dark:border-slate-600/30 rounded-md px-2 py-1.5';
+        const firstLine = t.text.split('\n')[0].substring(0, 40);
+        row.innerHTML = `
+            <span class="shrink-0 min-w-[26px] text-center text-[11px] font-black text-white bg-gradient-to-br from-purple-500 to-indigo-600 rounded px-1.5 py-0.5 shadow">#${t.i + 1}</span>
+            <span class="flex-1 min-w-0 text-[13px] font-bold text-slate-800 dark:text-white truncate">${escapeHtml(firstLine)}</span>
+            <button onclick="goToSlide(${t.i})" class="shrink-0 text-[11px] font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-full px-2.5 py-1 transition" title="Ir a la diapositiva #${t.i + 1}"><i class="fa-solid fa-location-arrow"></i> Ir</button>
+        `;
+        list.appendChild(row);
+    });
+}
+
+// P3: desplaza la vista previa hasta la diapositiva indicada y la resalta
+function goToSlide(i) {
+    const el = document.getElementById('slidePrev' + i);
+    if (!el) return;
+    const ec0 = document.getElementById('editorContainer');
+    if (ec0 && ec0.classList.contains('hidden')) { try { toggleEditor(); } catch(e){} }
+    try { scrollToSection('diapositivas'); } catch(e) {}
+    setTimeout(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.remove('flash-goto');
+        void el.offsetWidth;
+        el.classList.add('flash-goto');
+        setTimeout(() => el.classList.remove('flash-goto'), 1800);
+    }, 60);
+}
+
+// P7: quitar una canción hija (inserción) directo desde la lista, sin abrir el modal
+function removeInsertionFromSong(songIndex, insertionIndex) {
+    const song = repertoireList[songIndex];
+    if (!song || !song.insertions || !song.insertions[insertionIndex]) return;
+    const ins = song.insertions[insertionIndex];
+    if (!confirm(`¿Quitar "${ins.songName}" de "${song.name}"?\n\n(La hija deja de sonar dentro de la madre; su canción original no se borra.)`)) return;
+    song.insertions.splice(insertionIndex, 1);
+    renderRepertoireList();
+    try { saveSessionToLocalStorage(); } catch(e) {}
+}
+
+// P8: detectar ediciones en controles del editor (estilos, nombres, slider, texto)
+function initEditorDirtyTracking() {
+    const lyrics = document.getElementById('lyricsInput');
+    if (lyrics) lyrics.addEventListener('input', () => markEditorDirty());
+    ['songName','songAuthor','exportFileName','fontFamily','fontSize','textColor','textBold','textShadow','bgTransparency','shadowColor','linesPerSlide','addBlankSlide','addTitleSlide'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('input', () => markEditorDirty());
+        el.addEventListener('change', () => markEditorDirty());
+    });
+}
+
+// ================= LUPA GLOBAL: buscar en diapositivas + ajustes =================
+// Insensible a mayúsculas/minúsculas y a acentos. Todo resultado hace scroll exacto.
+
+// Normaliza para comparar: minúsculas + sin acentos
+function normSearch(s) {
+    return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+// Índice de ajustes/opciones de la app: t=elemento destino, l=etiqueta, k=palabras clave
+const GLOBAL_SETTINGS_INDEX = [
+    { t: 'formato', l: 'Etiquetado (nombre y autor)', k: 'etiquetado formato nombre cancion titulo autor artista tag etiqueta' },
+    { t: 'songName', l: 'Nombre de la canción', k: 'nombre cancion titulo campo casilla' },
+    { t: 'songAuthor', l: 'Autor de la canción', k: 'autor artista cantante campo casilla' },
+    { t: 'diapositivas', l: 'Editor de diapositivas', k: 'editor diapositivas slides seccion' },
+    { t: 'lyricsInput', l: 'Letra completa', k: 'letra completa texto pegar escribir editor' },
+    { t: 'lyricsSearch', l: 'Buscar en la letra', k: 'buscar letra encontrar texto' },
+    { t: 'linesPerSlide', l: 'Líneas por diapositiva', k: 'lineas por diapositiva corte dividir barra slider' },
+    { t: 'fontFamily', l: 'Fuente (tipo de letra)', k: 'fuente letra tipografia font familia' },
+    { t: 'fontSize', l: 'Tamaño de letra', k: 'tamano letra texto grande pequeno' },
+    { t: 'textColor', l: 'Color del texto', k: 'color texto' },
+    { t: 'textBold', l: 'Negrita', k: 'negrita negrilla bold grueso' },
+    { t: 'textShadow', l: 'Sombra del texto', k: 'sombra texto shadow' },
+    { t: 'btnAlignCenter', l: 'Alineación horizontal', k: 'alinear alineacion izquierda centro derecha horizontal' },
+    { t: 'btnVAlignCenter', l: 'Alineación vertical', k: 'vertical arriba medio abajo alinear' },
+    { t: 'btnGallery', l: 'Galería de fondos', k: 'galeria fondo imagen fondos pictures' },
+    { t: 'bgTransparency', l: 'Transparencia del fondo', k: 'transparencia fondo atenuar claro' },
+    { t: 'exportFileName', l: 'Nombre del archivo (exportación)', k: 'nombre archivo exportacion exportar guardar como' },
+    { t: 'btnAddToRepertoire', l: 'Agregar al repertorio', k: 'agregar repertorio guardar cancion lista anadir' },
+    { t: 'btnDownloadPPTX', l: 'Descargar PowerPoint', k: 'descargar powerpoint pptx exportar presentacion bajar' },
+    { t: 'btnExportPDF', l: 'Descargar PDF', k: 'descargar pdf exportar documento' },
+    { t: 'btnImportMd', l: 'Importar .md', k: 'importar markdown md abrir archivo' },
+    { t: 'btnExportMd', l: 'Exportar .md', k: 'exportar markdown md guardar archivo' },
+    { t: 'btnImportPptx', l: 'Importar PPTX al editor', k: 'importar pptx powerpoint abrir presentacion arrastrar' },
+    { t: 'btnSaveNow', l: 'Guardar ahora (sesión)', k: 'guardar ahora sesion autoguardado disquete salvar' },
+    { t: 'recentSongsList', l: 'Canciones recientes', k: 'recientes historial ultimas canciones anterior' },
+    { t: 'titleNavSearch', l: 'Navegador de títulos', k: 'titulos indice navegador ir buscar titulo' },
+    { t: 'slidesContainer', l: 'Vista previa de diapositivas', k: 'vista previa diapositivas slides miniaturas cuadricula' },
+    { t: 'btnSelectionMode', l: 'Selección múltiple', k: 'seleccionar multiple seleccion marcar varias' },
+    { t: 'essayModeBtn', l: 'Modo ensayo', k: 'ensayo practica auto scroll velocidad temporizador' },
+    { t: 'setlist-builder', l: 'Constructor de repertorio', k: 'repertorio constructor lista setlist unir canciones seccion' },
+    { t: 'repertoireSearch', l: 'Filtrar repertorio', k: 'filtrar repertorio buscar cancion lista' },
+    { t: 'repertoireFileName', l: 'Nombre del archivo final (repertorio)', k: 'nombre archivo final repertorio servicio domingo' },
+    { t: 'btnDownloadSetlist', l: 'Descargar repertorio completo', k: 'descargar repertorio completo unir pptx todo final' },
+    { t: 'btnSendAll', l: 'Mandar todo al editor', k: 'mandar todo editor cargar repertorio completo' },
+    { t: 'btnClearRepertoire', l: 'Limpiar repertorio', k: 'limpiar borrar vaciar repertorio lista eliminar todo' },
+    { t: 'pptxToMdZone', l: 'Convertir PPTX a MD', k: 'convertir pptx md markdown transformar' },
+    { t: 'btnTheme', l: 'Alternar tema claro/oscuro', k: 'tema claro oscuro modo noche dia apariencia alternar luna sol' },
+];
+
+function openGlobalSearch() {
+    // No abrir sobre una proyección activa
+    const proj = document.getElementById('projectionModal');
+    if (proj && !proj.classList.contains('hidden')) return;
+    const modal = document.getElementById('globalSearchModal');
+    const input = document.getElementById('globalSearchInput');
+    if (!modal || !input) return;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    renderGlobalSearch();
+    setTimeout(() => input.focus(), 30);
+}
+
+function closeGlobalSearch() {
+    const modal = document.getElementById('globalSearchModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+// Extracto con <mark> en la coincidencia (mapea índices sin-acento -> originales)
+function searchExcerpt(txt, q) {
+    const chars = Array.from(txt || '');
+    let norm = '';
+    const map = [];
+    chars.forEach((ch, idx) => {
+        const n = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        for (let k = 0; k < n.length; k++) { norm += n[k]; map.push(idx); }
+    });
+    const at = norm.indexOf(q);
+    if (at === -1) return escapeHtml(chars.slice(0, 60).join(''));
+    const startC = map[at];
+    const endC = map[at + q.length - 1] + 1;
+    const w0 = Math.max(0, startC - 32), w1 = Math.min(chars.length, endC + 32);
+    return (w0 > 0 ? '…' : '') + escapeHtml(chars.slice(w0, startC).join(''))
+        + '<mark class="search-mark">' + escapeHtml(chars.slice(startC, endC).join('')) + '</mark>'
+        + escapeHtml(chars.slice(endC, w1).join('')) + (w1 < chars.length ? '…' : '');
+}
+
+function renderGlobalSearch() {
+    const input = document.getElementById('globalSearchInput');
+    const box = document.getElementById('globalSearchResults');
+    if (!input || !box) return;
+    const qRaw = input.value.trim();
+    const q = normSearch(qRaw);
+    if (q.length < 2) {
+        box.innerHTML = '<p class="text-sm text-slate-500 italic text-center py-4">Escribe al menos 2 letras…<br><span class="text-[11px]">Busca en diapositivas y en ajustes (ignora mayúsculas y acentos).</span></p>';
+        return;
+    }
+    const words = q.split(/\s+/);
+    // 1) Diapositivas: deben contener todas las palabras
+    const slideHits = [];
+    slidesData.forEach((s, i) => {
+        const txt = s.text || '';
+        const nTxt = normSearch(txt);
+        if (words.every(w => nTxt.includes(w))) slideHits.push({ i: i, txt: txt });
+    });
+    // 2) Ajustes: todas las palabras en etiqueta + claves
+    const setHits = GLOBAL_SETTINGS_INDEX.filter(e => {
+        const hay = normSearch(e.l + ' ' + e.k);
+        return words.every(w => hay.includes(w));
+    });
+
+    let html = '';
+    if (slideHits.length > 0) {
+        html += `<p class="text-[11px] font-black uppercase tracking-wider text-slate-400 px-2 pt-1 pb-1">📄 Diapositivas (${slideHits.length})</p>`;
+        slideHits.slice(0, 20).forEach(h => {
+            const isT = slidesData[h.i] && slidesData[h.i].isTitle;
+            html += `<button onclick="closeGlobalSearch(); goToSlide(${h.i})" class="w-full text-left flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700/60 transition">
+                <span class="shrink-0 min-w-[28px] text-center text-[11px] font-black text-white bg-gradient-to-br from-blue-500 to-indigo-600 rounded px-1.5 py-0.5 shadow">#${h.i + 1}</span>
+                <span class="flex-1 min-w-0 text-sm text-slate-700 dark:text-slate-200 truncate">${searchExcerpt(h.txt, words[0])}</span>
+                ${isT ? '<i class="fa-solid fa-heading text-purple-400 text-xs shrink-0" title="Título"></i>' : ''}
+            </button>`;
+        });
+        if (slideHits.length > 20) html += `<p class="text-[11px] text-slate-500 italic px-2 pb-1">…y ${slideHits.length - 20} más</p>`;
+    }
+    if (setHits.length > 0) {
+        html += `<p class="text-[11px] font-black uppercase tracking-wider text-slate-400 px-2 pt-2 pb-1">⚙️ Ajustes y opciones (${setHits.length})</p>`;
+        setHits.slice(0, 15).forEach(e => {
+            html += `<button onclick="goToSearchTarget('${e.t}')" class="w-full text-left flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700/60 transition">
+                <span class="shrink-0 w-7 h-7 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-500 flex items-center justify-center"><i class="fa-solid fa-gear text-[11px]"></i></span>
+                <span class="flex-1 min-w-0 text-sm font-bold text-slate-800 dark:text-white truncate">${escapeHtml(e.l)}</span>
+                <i class="fa-solid fa-location-arrow text-xs text-slate-400 shrink-0"></i>
+            </button>`;
+        });
+        if (setHits.length > 15) html += `<p class="text-[11px] text-slate-500 italic px-2 pb-1">…y ${setHits.length - 15} más</p>`;
+    }
+    if (!html) {
+        html = `<p class="text-sm text-slate-500 italic text-center py-4">Sin resultados para &ldquo;${escapeHtml(qRaw)}&rdquo;</p>`;
+    }
+    box.innerHTML = html;
+}
+
+// Ir con scroll exacto a un ajuste/opción (abre la sección si está colapsada)
+function goToSearchTarget(id) {
+    closeGlobalSearch();
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el.tagName === 'SECTION') {
+        try { scrollToSection(id); } catch(e) { el.scrollIntoView({ behavior: 'smooth' }); }
+        return;
+    }
+    const ec = document.getElementById('editorContainer');
+    if (ec && ec.contains(el) && ec.classList.contains('hidden')) { try { toggleEditor(); } catch(e){} }
+    const rc = document.getElementById('repertorioContainer');
+    if (rc && rc.contains(el) && rc.classList.contains('hidden')) { try { toggleRepertorio(); } catch(e){} }
+    setTimeout(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.remove('flash-goto');
+        void el.offsetWidth;
+        el.classList.add('flash-goto');
+        setTimeout(() => el.classList.remove('flash-goto'), 1800);
+        try {
+            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') el.focus({ preventScroll: true });
+        } catch(e){}
+    }, 80);
+}
+
+function initGlobalSearch() {
+    document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            const modal = document.getElementById('globalSearchModal');
+            if (modal && modal.classList.contains('hidden')) openGlobalSearch();
+            else closeGlobalSearch();
+        } else if (e.key === 'Escape') {
+            closeGlobalSearch();
+        }
+    });
+}
+
+// ================= LUPA GLOBAL (fin) =================
+
 // --- REPERTOIRE (SETLIST) LOGIC - VERSIÓN FUNCIONAL ---
 
 function addToRepertoire() {
@@ -1814,15 +2226,21 @@ function addToRepertoire() {
     let songName = document.getElementById('songName').value.trim();
     let author = document.getElementById('songAuthor').value.trim();
 
-    // Formatear el nombre correctamente
-    if (songName) {
-        songName = toTitleCase(songName);
-        if (author) {
-            songName = `${songName} - ${toTitleCase(author)}`;
-        }
+    // P9: casillas vacías -> "Desconocido" (también se escribe en los inputs para que se vea
+    // y no queden restos de canciones anteriores).
+    if (!songName) {
+        songName = "Desconocido";
+        document.getElementById('songName').value = "Desconocido";
     } else {
-        songName = "Canción Sin Nombre";
+        songName = toTitleCase(songName);
     }
+    if (!author) {
+        author = "Desconocido";
+        document.getElementById('songAuthor').value = "Desconocido";
+    } else {
+        author = toTitleCase(author);
+    }
+    songName = `${songName} - ${author}`;
 
     // Save snapshot of bgRegistry entries referenced by this song's slides
     let songBgRegistry = {};
@@ -1846,19 +2264,9 @@ function addToRepertoire() {
         id: Date.now(),
         type: 'internal',
         name: songName,
-        slides: [...slidesData],
-        bgRegistrySnapshot: songBgRegistry,
-        styles: {
-            font: document.getElementById('fontFamily').value,
-            size: parseInt(document.getElementById('fontSize').value),
-            color: document.getElementById('textColor').value.replace('#', ''),
-            bold: document.getElementById('textBold').checked,
-            align: currentAlignment,
-            valign: currentVerticalAlignment,
-            shadow: document.getElementById('textShadow').checked,
-            bgImage: bgImageData,
-            bgTransparency: document.getElementById('bgTransparency').checked
-        }
+        slides: JSON.parse(JSON.stringify(slidesData)), // P6: copia profunda (el editor ya no muta lo guardado)
+        bgRegistrySnapshot: JSON.parse(JSON.stringify(songBgRegistry)), // P6: copia profunda
+        styles: captureCurrentStyles(), // P6/P8: misma foto que usa "Guardar ahora"
     };
 
     repertoireList.push(songConfig);
@@ -1979,10 +2387,11 @@ function loadFromRepertoire(index) {
 
     // Cargar letra (slides) con inserciones procesadas
     let processedSlides = processSongInsertions(song);
-    let slidesToLoad = processedSlides.map(s => {
-        if (typeof s === 'string') return { text: s, isTitle: false };
+    // P6: copia PROFUNDA para que el editor nunca mute la canción guardada (ni sus vacías)
+    let slidesToLoad = JSON.parse(JSON.stringify(processedSlides.map(s => {
+        if (typeof s === 'string') return { text: s, isTitle: false, bgEffect: false };
         return { ...s };
-    });
+    })));
 
     const textArray = slidesToLoad.map(s => {
         let prefix = "";
@@ -2007,7 +2416,14 @@ function loadFromRepertoire(index) {
     // Actualizar todo
     updateStyles();
     generateTag();
+    // P8: vincular editor con esta canción (los cambios se detectan para el aviso)
+    if (song.id == null) song.id = Date.now();
+    editorSource = { type: 'single', songId: song.id };
+    editorDirtyFromSource = false;
+    suppressDirtyMark = true;
     processLyrics();
+    suppressDirtyMark = false;
+    hideRepertoireDirtyBanner();
 
     // Hacer scroll al editor
     scrollToSection('diapositivas');
@@ -2024,7 +2440,17 @@ function escapeHtml(str) {
 }
 
 function removeRepertoireItem(index) {
+    const removed = repertoireList[index];
     repertoireList.splice(index, 1);
+    // P8: si se eliminó la canción vinculada al editor, romper el vínculo
+    if (removed && editorSource) {
+        if (editorSource.type === 'single' && removed.id === editorSource.songId) {
+            clearEditorSource();
+        } else if (editorSource.type === 'all' && editorSource.parts) {
+            editorSource.parts = editorSource.parts.filter(p => p.songId !== removed.id);
+            if (editorSource.parts.length === 0) clearEditorSource();
+        }
+    }
     renderRepertoireList();
     try{ saveSessionToLocalStorage(); }catch(e){}
 }
@@ -2359,6 +2785,7 @@ function handlePptxUpload(input) {
 function clearRepertoire() {
     if (confirm("¿Borrar toda la lista de repertorio?")) {
         repertoireList = [];
+        clearEditorSource(); // P8
         renderRepertoireList();
     }
 }
@@ -2380,13 +2807,17 @@ function sendAllRepertoireToEditor() {
     Object.assign(bgRegistry, mergedBgRegistry);
 
     let allSlides = [];
+    let allParts = [];
     repertoireList.forEach(song => {
         // Procesar inserciones para cada canción
         let processedSlides = processSongInsertions(song);
-        let slidesToLoad = processedSlides.map(s => {
+        // P6+P8: copia profunda + registrar cuántas aporta cada canción (para "Guardar ahora")
+        if (song.id == null) song.id = Date.now() + Math.random();
+        let slidesToLoad = JSON.parse(JSON.stringify(processedSlides.map(s => {
             if (typeof s === 'string') return { text: s, isTitle: false, bgEffect: false };
             return { ...s };
-        });
+        })));
+        allParts.push({ songId: song.id, count: slidesToLoad.length });
         allSlides = allSlides.concat(slidesToLoad);
     });
 
@@ -2415,7 +2846,13 @@ function sendAllRepertoireToEditor() {
 
     updateStyles();
     generateTag();
+    // P8: vincular editor con todo el repertorio
+    editorSource = { type: 'all', parts: allParts };
+    editorDirtyFromSource = false;
+    suppressDirtyMark = true;
     processLyrics();
+    suppressDirtyMark = false;
+    hideRepertoireDirtyBanner();
 
     scrollToSection('diapositivas');
 }
@@ -2436,56 +2873,103 @@ async function downloadSetlist() {
         pptx.defineLayout({ name: 'WIDE', width: 10, height: 5.625 });
         pptx.layout = 'WIDE';
 
+        // P10: fondos por diapositiva (igual que downloadPPTX) + reporte de incompatibles
+        let setlistMissingBg = 0;
+        const isValidBgData = (d) => d && typeof d === 'string' && d.startsWith('data:') && d.includes('base64,');
+
         for (let idx = 0; idx < repertoireList.length; idx++) {
             const song = repertoireList[idx];
-            const st = song.styles;
-            const masterName = `MASTER_SONG_${idx}`;
+            const st = song.styles || {};
+            const songFont = st.font || 'Cambria';
+            const songSize = st.size || 55;
+            const songColor = (st.color || '000000').replace('#', '');
+            const songBold = !!st.bold;
+            const songAlign = st.align || 'center';
+            const songValign = st.valign || 'center';
+            const songShadow = !!st.shadow;
 
-            // DEFINIR MASTER PARA ESTA CANCIÓN (Evita duplicar imágenes y corrupción)
-            let masterObj = { title: masterName, objects: [] };
-            const bgValid = st.bgImage && typeof st.bgImage === 'string' && st.bgImage.startsWith('data:') && st.bgImage.includes('base64,');
-            if (bgValid) {
-                masterObj.objects.push({
-                    image: { x: 0, y: 0, w: 10, h: 5.625, data: st.bgImage, sizing: { type: 'cover' } }
-                });
-                if (st.bgTransparency) {
-                    masterObj.objects.push({
-                        rect: { x: 0, y: 0, w: 10, h: 5.625, fill: { color: 'FFFFFF', transparency: 20 } }
+            // Fondos disponibles: snapshot de la canción + fondos de sus inserciones
+            const songBgMap = Object.assign({}, song.bgRegistrySnapshot || {});
+            (song.insertions || []).forEach(ins => {
+                Object.assign(songBgMap, ins.bgRegistry || {});
+            });
+
+            // Masters únicos por canción (evita choques de nombres entre canciones)
+            let songMasters = {};
+            function defineSongMaster(mName, dataUrl, useTransparency) {
+                if (songMasters[mName]) return mName;
+                let mObj = { title: mName, objects: [] };
+                if (isValidBgData(dataUrl)) {
+                    mObj.objects.push({
+                        image: { x: 0, y: 0, w: 10, h: 5.625, data: dataUrl, sizing: { type: 'cover' } }
                     });
+                    if (useTransparency) {
+                        mObj.objects.push({
+                            rect: { x: 0, y: 0, w: 10, h: 5.625, fill: { color: 'FFFFFF', transparency: 20 } }
+                        });
+                    }
+                } else {
+                    mObj.background = { color: 'FFFFFF' };
                 }
-            } else {
-                if(st.bgImage) console.warn('[PPTX Repertorio] Imagen no base64, usando blanco:', st.bgImage);
-                masterObj.background = { color: 'FFFFFF' };
+                pptx.defineSlideMaster(mObj);
+                songMasters[mName] = true;
+                return mName;
             }
-            pptx.defineSlideMaster(masterObj);
 
-            let fontName = getFontFamilyName(st.font);
+            const songGlobalMaster = defineSongMaster(`R${idx}_GLOBAL`, st.bgImage, st.bgTransparency);
+            const songGlobalBgOk = isValidBgData(st.bgImage);
+            let countedGlobalMissing = false;
+            for (let bgId in songBgMap) {
+                defineSongMaster(`R${idx}_BG_${bgId}`, songBgMap[bgId], st.bgTransparency);
+            }
+
+            let fontName = getFontFamilyName(songFont);
             const alignMap = { 'left': 'left', 'center': 'center', 'right': 'right' };
             const vAlignMap = { 'top': 'top', 'center': 'middle', 'bottom': 'bottom' };
-            const shadowOpts = st.shadow ? { type: 'outer', angle: 45, blur: 3, offset: 2, opacity: 0.6 } : null;
+            const shadowOpts = songShadow ? { type: 'outer', angle: 45, blur: 3, offset: 2, opacity: 0.6 } : null;
 
-            // DIAPOSITIVA EN BLANCO
-            pptx.addSlide({ masterName: masterName });
+            // DIAPOSITIVA EN BLANCO (separador por canción)
+            pptx.addSlide({ masterName: songGlobalMaster });
 
             // RECORRER LAS DIAPOSITIVAS DE LA CANCIÓN CON INSERCIONES
             let processedSlides = processSongInsertions(song);
 
             // Generar diapositivas del PPTX
             for (let slideObj of processedSlides) {
-                let text = (typeof slideObj === 'string' ? slideObj : slideObj.text).trim() || " ";
-                const isTitle = typeof slideObj === 'string' ? false : slideObj.isTitle;
-                let slideFontSize = isTitle ? Math.min(st.size * 1.1, 132) : st.size;
+                const rawText = (typeof slideObj === 'string' ? slideObj : slideObj.text);
+                let text = (rawText || '').trim() || " ";
+                const isTitle = typeof slideObj === 'string' ? false : !!slideObj.isTitle;
+                const bgEffect = typeof slideObj === 'string' ? false : slideObj.bgEffect;
+                const bgImageId = typeof slideObj === 'string' ? null : slideObj.bgImageId;
+                let slideFontSize = isTitle ? Math.min(songSize * 1.1, 132) : songSize;
 
-                let slide = pptx.addSlide({ masterName: masterName });
+                // P10: fondo propio de la diapositiva; si no tiene, global de la canción
+                let slideMaster = songGlobalMaster;
+                if (bgImageId && songBgMap[bgImageId] && isValidBgData(songBgMap[bgImageId])) {
+                    slideMaster = `R${idx}_BG_${bgImageId}`;
+                } else if (bgImageId) {
+                    setlistMissingBg++;
+                } else if (!songGlobalBgOk && st.bgImage && !countedGlobalMissing) {
+                    countedGlobalMissing = true;
+                    setlistMissingBg++;
+                }
+
+                let slide = pptx.addSlide({ masterName: slideMaster });
+
+                if (bgEffect === 'dark') {
+                    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: '100%', h: '100%', fill: { color: '000000', transparency: 70 } });
+                } else if (bgEffect === 'light') {
+                    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: '100%', h: '100%', fill: { color: 'FFFFFF', transparency: 20 } });
+                }
 
                 slide.addText(text, {
                     x: 0.5, y: 0.5, w: '90%', h: '80%',
                     fontFace: fontName,
                     fontSize: slideFontSize,
-                    color: st.color,
-                    bold: st.bold,
-                    align: alignMap[st.align] || 'center',
-                    valign: vAlignMap[st.valign] || 'middle',
+                    color: songColor,
+                    bold: songBold,
+                    align: alignMap[songAlign] || 'center',
+                    valign: vAlignMap[songValign] || 'middle',
                     shadow: shadowOpts,
                     paraSpaceAfter: 0,
                     shrinkText: true
@@ -2494,6 +2978,10 @@ async function downloadSetlist() {
         }
 
         await pptx.writeFile({ fileName: baseName + ".pptx" });
+
+        if (setlistMissingBg > 0) {
+            alert(`⚠️ Repertorio descargado, pero ${setlistMissingBg} diapositiva(s) quedaron con fondo blanco.\n\nCausa: esos fondos no son imágenes compatibles con PowerPoint (pasa con fondos de galería al abrir como archivo local).\n\nSolución: usa "Subir desde PC" o arrastra la imagen para esos fondos y vuelve a descargar.`);
+        }
 
     } catch (err) {
         console.error(err);
@@ -2777,6 +3265,7 @@ function parseYamlBoolean(value) {
 
 // 3. TERCERO: Función principal de importación
 function parseImportedSong(content) {
+    clearEditorSource(); // P8: contenido nuevo, sin vínculo a repertorio
     // Normalización inicial de saltos de línea
     const normalizedContent = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const lines = normalizedContent.split('\n');
@@ -3734,6 +4223,8 @@ document.addEventListener('DOMContentLoaded', () => {
     try{ initAutoSave(); }catch(e){ console.warn('initAutoSave', e); }
     try{ loadRecentSongs(); renderRecentSongs(); }catch(e){ console.warn('recent', e); }
     try{ initDragDrop(); }catch(e){ console.warn('dragdrop', e); }
+    try{ initEditorDirtyTracking(); }catch(e){ console.warn('dirtytrack', e); }
+    try{ initGlobalSearch(); }catch(e){ console.warn('globalsearch', e); }
     try{ loadSessionFromLocalStorage(); }catch(e){ console.warn('loadSession', e); }
 });
 /* ============================================================
@@ -3778,6 +4269,7 @@ function sendFullscreenToEditor(andProcess = false) {
         return;
     }
     editor.value = txt;
+    markEditorDirty(); // P8: pasar texto al editor cuenta como edición
     closeLyricsFullscreen();
     if (andProcess) {
         if (typeof processLyrics === 'function') processLyrics();
@@ -3792,16 +4284,25 @@ function sendFullscreenToEditor(andProcess = false) {
 async function importPptxToEditor(input) {
     if (!input.files || input.files.length === 0) return;
     const file = input.files[0];
-    if (!file.name.toLowerCase().endsWith('.pptx')) {
-        alert("Por favor, selecciona un archivo .pptx válido.");
+    try {
+        await importPptxFileToEditor(file);
+    } finally {
         input.value = '';
+    }
+}
+
+// P1: núcleo de importación reutilizable (botón y drag&drop). No guarda nada en el PC,
+// solo lee el archivo en memoria y vuelca el texto al editor.
+async function importPptxFileToEditor(file) {
+    if (!file || !file.name.toLowerCase().endsWith('.pptx')) {
+        alert("Por favor, selecciona un archivo .pptx válido.");
         return;
     }
     if (typeof JSZip === 'undefined') {
         alert("No se pudo cargar JSZip (revisa tu conexión). No es posible leer el PPTX.");
-        input.value = '';
         return;
     }
+    clearEditorSource(); // P8: contenido nuevo, sin vínculo a repertorio
     showGlobalLoader("Abriendo PowerPoint...");
 
     try {
@@ -3894,7 +4395,6 @@ async function importPptxToEditor(input) {
         alert("Error al abrir el PowerPoint: " + err.message);
     } finally {
         hideGlobalLoader();
-        input.value = '';
     }
 }
 
@@ -4133,6 +4633,10 @@ function saveSessionToLocalStorage(isManual=false){
         };
         localStorage.setItem(AUTO_SAVE_KEY, JSON.stringify(data));
         updateAutoSaveStatus('Guardado', isManual);
+        // P8: "Guardar ahora" (manual) también actualiza la canción vinculada en el repertorio
+        if (isManual) {
+            try { syncEditorToRepertoireSource(); } catch(e) { console.warn('[Repertorio] no se pudo sincronizar', e); }
+        }
         // console.log('[AutoSave] guardado', new Date().toLocaleTimeString());
     }catch(e){
         console.warn('[AutoSave] error guardando', e);
@@ -4272,7 +4776,16 @@ function getFilteredRepertoire(){
     if(!repertoireSearchTerm) return repertoireList;
     return repertoireList.filter((item, idx)=>{
         const name = (item.name || '').toLowerCase();
-        return name.includes(repertoireSearchTerm) || (''+ (idx+1)).includes(repertoireSearchTerm);
+        if (name.includes(repertoireSearchTerm) || (''+ (idx+1)).includes(repertoireSearchTerm)) return true;
+        // P7: también buscar en las hijas (nombre o número N.M)
+        if (item.insertions) {
+            for (let k = 0; k < item.insertions.length; k++) {
+                const ins = item.insertions[k] || {};
+                const childNum = `${idx + 1}.${k + 1}`;
+                if ((ins.songName || '').toLowerCase().includes(repertoireSearchTerm) || childNum.includes(repertoireSearchTerm)) return true;
+            }
+        }
+        return false;
     });
 }
 
@@ -4311,13 +4824,18 @@ function renderRepertoireList(){
     }
 
     // Para mantener índices originales al filtrar, necesitamos mapear
-    filtered.forEach((item, filteredIdx)=>{
+    filtered.forEach((item)=>{
         const originalIndex = repertoireList.indexOf(item);
+
+        // P7: grupo madre + hijas (se arrastran juntas en el Sortable)
+        const group = document.createElement('div');
+        group.className = 'song-group';
+        group.dataset.songIndex = originalIndex;
+
         const el = document.createElement('div');
         el.className = 'repertoire-item group bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 flex items-center justify-between mb-2 transition-colors';
         const processedSlides = typeof processSongInsertions === 'function' ? processSongInsertions(item) : item.slides;
         const totalSlides = processedSlides ? processedSlides.length : 0;
-        const insertionCount = item.insertions ? item.insertions.length : 0;
 
         el.innerHTML = `
             <div class="flex items-center gap-3 overflow-hidden flex-1">
@@ -4325,7 +4843,7 @@ function renderRepertoireList(){
                 <i class="fa-solid fa-music text-blue-500"></i>
                 <div class="flex-1 min-w-0">
                     <p class="text-sm text-slate-800 dark:text-white font-bold truncate">${escapeHtml(item.name)}</p>
-                    <p class="text-[10px] text-slate-500 dark:text-slate-400">${totalSlides} diapositivas${insertionCount > 0 ? ` (+${insertionCount} inserción${insertionCount > 1 ? 'es' : ''})` : ''}</p>
+                    <p class="text-[10px] text-slate-500 dark:text-slate-400">${totalSlides} diapositivas</p>
                 </div>
             </div>
             <div class="flex gap-1 sm:gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
@@ -4343,13 +4861,41 @@ function renderRepertoireList(){
                 </button>
             </div>
         `;
-        list.appendChild(el);
+        group.appendChild(el);
+
+        // P7: hijas (inserciones) como N.M con rama gráfica estilo GitHub
+        if (item.insertions && item.insertions.length > 0) {
+            item.insertions.forEach((ins, k)=>{
+                const childNum = `${originalIndex + 1}.${k + 1}`;
+                const nSlides = (ins.slides && ins.slides.length) || 0;
+                const afterTxt = ((ins.afterSlide == null ? 0 : ins.afterSlide)) + 1;
+                const child = document.createElement('div');
+                child.className = 'rep-child';
+                child.innerHTML = `
+                    <span class="rep-child-num">${childNum}</span>
+                    <i class="fa-solid fa-code-branch text-purple-500 text-[11px] shrink-0"></i>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs font-bold text-slate-800 dark:text-white truncate">${escapeHtml(ins.songName || 'Inserción')}</p>
+                        <p class="text-[10px] text-slate-500 dark:text-slate-400">${nSlides} diapositivas • después de slide ${afterTxt}</p>
+                    </div>
+                    <button onclick="removeInsertionFromSong(${originalIndex}, ${k})" class="w-6 h-6 shrink-0 flex items-center justify-center rounded-full bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300 hover:bg-red-500 hover:text-white transition" title="Quitar esta hija de la madre">
+                        <i class="fa-solid fa-trash text-[9px]"></i>
+                    </button>
+                `;
+                group.appendChild(child);
+            });
+        }
+
+        list.appendChild(group);
     });
 
+    // Sortable por grupos: al arrastrar se mueve la madre con sus hijas
+    if (repertoireSortable) { try { repertoireSortable.destroy(); } catch(e) {} repertoireSortable = null; }
     if (list && typeof Sortable !== 'undefined' && !repertoireSearchTerm) {
-        new Sortable(list, {
+        repertoireSortable = new Sortable(list, {
             animation: 150,
             handle: '.repertoire-item',
+            draggable: '.song-group',
             onEnd: function (evt) {
                 const item = repertoireList.splice(evt.oldIndex, 1)[0];
                 repertoireList.splice(evt.newIndex, 0, item);
@@ -4400,8 +4946,9 @@ function initDragDrop(){
         const file = files[0];
         if(file.type.startsWith('image/')){
             handleDroppedImage(file, e);
-        } else if(file.name.endsWith('.pptx')){
-            alert('Para PPTX usa el botón Importar PPTX al Editor, no drag & drop');
+        } else if(file.name.toLowerCase().endsWith('.pptx')){
+            // P1: arrastrar un PPTX equivale a "Importar PPTX al Editor" (en memoria, sin guardar en el PC)
+            try{ importPptxFileToEditor(file); }catch(err){ alert('Error abriendo PPTX: '+err.message); }
         } else if(file.name.endsWith('.md') || file.name.endsWith('.txt')){
             const reader = new FileReader();
             reader.onload = (ev)=>{
@@ -4531,26 +5078,26 @@ function renderRecentSongs(){
     const list = document.getElementById('recentSongsList');
     if(!list) return;
     if(recentSongs.length===0){
-        list.innerHTML = '<p class="text-[10px] text-slate-500 italic text-center py-1"><i class="fa-solid fa-inbox"></i> Vacío</p>';
+        list.innerHTML = '<p class="text-xs text-slate-500 italic text-center py-1"><i class="fa-solid fa-inbox"></i> Vacío</p>';
         return;
     }
     list.innerHTML = '';
     recentSongs.forEach((item, idx)=>{
         const div = document.createElement('div');
-        div.className = 'group flex items-center justify-between bg-white dark:bg-slate-700/50 border border-slate-200/50 dark:border-slate-600/30 rounded-md px-1.5 py-1 hover:bg-slate-50 dark:hover:bg-slate-600/50 transition cursor-pointer';
+        div.className = 'group flex items-center justify-between bg-white dark:bg-slate-700/50 border border-slate-200/50 dark:border-slate-600/30 rounded-md px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-600/50 transition cursor-pointer';
         div.onclick = ()=> loadRecentSong(idx);
         const timeAgo = getTimeAgo(item.timestamp);
         div.innerHTML = `
             <div class="flex-1 min-w-0 flex items-center gap-1.5">
-                <i class="fa-solid fa-music text-[9px] text-blue-400 shrink-0"></i>
+                <i class="fa-solid fa-music text-[10px] text-blue-400 shrink-0"></i>
                 <div class="flex-1 min-w-0">
-                    <p class="text-[11px] font-bold text-slate-800 dark:text-white truncate leading-tight">${escapeHtml(item.name)}</p>
-                    <p class="text-[9px] text-slate-500 dark:text-slate-400 truncate leading-tight">${timeAgo} • ${escapeHtml(item.preview.substring(0,30))}</p>
+                    <p class="text-[13px] font-bold text-slate-800 dark:text-white truncate leading-tight">${escapeHtml(item.name)}</p>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate leading-tight">${timeAgo} • ${escapeHtml(item.preview.substring(0,30))}</p>
                 </div>
             </div>
             <div class="flex gap-0.5 opacity-0 group-hover:opacity-100 transition shrink-0 ml-1">
-                <button onclick="event.stopPropagation(); loadRecentSong(${idx})" class="w-5 h-5 rounded-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center text-[8px]" title="Cargar"><i class="fa-solid fa-play"></i></button>
-                <button onclick="event.stopPropagation(); removeRecentSong(${idx})" class="w-5 h-5 rounded-full bg-slate-600 hover:bg-red-600 text-white flex items-center justify-center text-[8px]" title="Quitar"><i class="fa-solid fa-xmark"></i></button>
+                <button onclick="event.stopPropagation(); loadRecentSong(${idx})" class="w-6 h-6 rounded-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center text-[9px]" title="Cargar"><i class="fa-solid fa-play"></i></button>
+                <button onclick="event.stopPropagation(); removeRecentSong(${idx})" class="w-6 h-6 rounded-full bg-slate-600 hover:bg-red-600 text-white flex items-center justify-center text-[9px]" title="Quitar"><i class="fa-solid fa-xmark"></i></button>
             </div>
         `;
         list.appendChild(div);
@@ -4577,6 +5124,7 @@ function loadRecentSong(idx){
     document.getElementById('songName').value = item.name;
     document.getElementById('songAuthor').value = item.author;
     document.getElementById('lyricsInput').value = item.lyrics;
+    clearEditorSource(); // P8: contenido nuevo, sin vínculo a repertorio
     try{ updateFilenamePreview(); }catch(e){}
     try{ processLyrics(); }catch(e){}
     try{ scrollToSection('diapositivas'); }catch(e){}
